@@ -49,18 +49,24 @@ def _saturation(hex_str: str) -> float:
 
 
 def _collect_candidate_colors(raw: Dict[str, Any]) -> Counter:
-    """weighted count of non-neutral colors. shape fills weigh more than text."""
+    """
+    area-weighted tally of non-neutral colors.
+
+    each solid fill contributes its shape area (width*height, in inches^2), so a
+    single large banner outweighs several small accent bars — matching how a human
+    reads "the main color". text-run colors are intentionally NOT used for the theme
+    seed (a text color has no independent area, and it's reserved for v2 font work).
+    """
     counter: Counter = Counter()
     for slide in raw.get("slides", []):
         for shape in slide.get("shapes", []):
             fill = shape.get("fill_rgb")
-            if fill and not _is_neutral(fill):
-                counter[fill.upper()] += 2  # block fills = strong theme signal
-            for run in shape.get("text_runs", []):
-                if run.get("color_kind") == "rgb" and run.get("color_rgb"):
-                    c = run["color_rgb"]
-                    if not _is_neutral(c):
-                        counter[c.upper()] += 1
+            if not fill or _is_neutral(fill):
+                continue
+            geom = shape.get("geom_in", {}) or {}
+            w, h = geom.get("width"), geom.get("height")
+            area = (w * h) if (w and h) else 0.0
+            counter[fill.upper()] += area
     return counter
 
 
@@ -102,7 +108,7 @@ def analyze_style(raw: Dict[str, Any]) -> Dict[str, Any]:
                 "sizes": False,
             },
             "candidate_colors": [
-                {"hex": "#" + h, "weight": w} for h, w in counter.most_common(8)
+                {"hex": "#" + h, "area_in2": round(w, 1)} for h, w in counter.most_common(8)
             ],
             "warnings": warnings,
         },
