@@ -107,6 +107,10 @@ class PosterState(TypedDict):
     keywords: Optional[Dict[str, Any]]
     styled_layout: Optional[List[Dict[str, Any]]]
 
+    # style extraction (from a reference pptx)
+    reference_pptx_path: Optional[str]
+    style_scheme: Optional[Dict[str, Any]]
+
     # poster assets
     url: str
     logo_path: str
@@ -119,7 +123,7 @@ class PosterState(TypedDict):
     errors: List[str]
 
 
-def create_state(pdf_path: str, text_model: str = "gpt-4.1-2025-04-14", vision_model: str = "gpt-4.1-2025-04-14", width: int = 84, height: int = 42, url: str = "", logo_path: str = "", aff_logo_path: str = "") -> PosterState:
+def create_state(pdf_path: str, text_model: str = "gpt-4.1-2025-04-14", vision_model: str = "gpt-4.1-2025-04-14", width: int = 84, height: int = 42, url: str = "", logo_path: str = "", aff_logo_path: str = "", reference_pptx_path: str = "") -> PosterState:
     """create initial poster state"""
     from pathlib import Path
 
@@ -151,6 +155,8 @@ def create_state(pdf_path: str, text_model: str = "gpt-4.1-2025-04-14", vision_m
         color_scheme=None,
         keywords=None,
         styled_layout=None,
+        reference_pptx_path=reference_pptx_path,
+        style_scheme=None,
         url=url,
         logo_path=logo_path,
         aff_logo_path=aff_logo_path,

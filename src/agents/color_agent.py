@@ -25,7 +25,16 @@ class ColorAgent:
 
     def __call__(self, state: PosterState) -> PosterState:
         log_agent_info(self.name, "starting color analysis")
-        
+
+        # idempotency: if a reference pptx already produced a complete color_scheme,
+        # skip logo extraction and just persist the existing scheme.
+        from src.style.style_resolver import color_scheme_is_complete
+        if color_scheme_is_complete(state):
+            log_agent_info(self.name, "color_scheme already provided by style_agent; skipping logo extraction")
+            state["current_agent"] = self.name
+            self._save_color_scheme(state)
+            return state
+
         try:
             aff_logo_path = state.get("aff_logo_path")
             

@@ -18,6 +18,7 @@ from langgraph.graph import StateGraph, START, END
 
 from src.state.poster_state import create_state, PosterState
 from src.agents.parser import parser_node
+from src.agents.style_agent import style_agent_node
 from src.agents.curator import curator_node
 from src.agents.layout_with_balancer import layout_with_balancer_node as layout_optimizer_node
 from src.agents.section_title_designer import section_title_designer_node
@@ -61,6 +62,7 @@ def create_workflow_graph() -> StateGraph:
     graph = StateGraph(PosterState)
 
     graph.add_node("parser", create_timing_wrapper(parser_node, "parser"))
+    graph.add_node("style_agent", style_agent_node)
     graph.add_node("curator", create_timing_wrapper(curator_node, "curator"))
     graph.add_node("color_agent", create_timing_wrapper(color_agent_node, "color_agent"))
     graph.add_node("section_title_designer", create_timing_wrapper(section_title_designer_node, "section_title_designer"))
@@ -69,7 +71,8 @@ def create_workflow_graph() -> StateGraph:
     graph.add_node("renderer", create_timing_wrapper(renderer_node, "renderer"))
 
     graph.add_edge(START, "parser")
-    graph.add_edge("parser", "curator")
+    graph.add_edge("parser", "style_agent")
+    graph.add_edge("style_agent", "curator")
     graph.add_edge("curator", "color_agent")
     graph.add_edge("color_agent", "section_title_designer")
     graph.add_edge("section_title_designer", "layout_optimizer")
@@ -179,7 +182,8 @@ def main():
     parser.add_argument("--url", type=str, help="URL for QR code on poster") # TODO
     parser.add_argument("--logo", type=str, default="./data/Robustness_Reprogramming_for_Representation_Learning/logo.png", help="Path to conference/journal logo")
     parser.add_argument("--aff_logo", type=str, default="./data/Robustness_Reprogramming_for_Representation_Learning/aff.png", help="Path to affiliation logo")
-    
+    parser.add_argument("--reference_pptx", type=str, default="", help="Optional reference .pptx to extract style (colors) from")
+
     args = parser.parse_args()
     
     # poster dimensions: fix width to 54", adjust height by ratio
@@ -236,6 +240,7 @@ def main():
             pdf_path, args.text_model, args.vision_model,
             final_width, final_height,
             args.url, args.logo, args.aff_logo,
+            args.reference_pptx,
         )
 
         state["timing_metrics"].pipeline_start = time.time()
