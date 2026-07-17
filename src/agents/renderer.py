@@ -84,6 +84,9 @@ class Renderer:
         prs.slide_height = Inches(state["poster_height"])
         slide = prs.slides.add_slide(prs.slide_layouts[6])
 
+        # paint the poster background first so every element renders on top of it
+        self._render_background(slide, state)
+
         # TODO: generate QR code if needed
         qr_code_path = None
         if state.get("url"):
@@ -101,6 +104,25 @@ class Renderer:
             self._render_element(slide, element, state, qr_code_path)
         
         prs.save(output_path)
+
+    def _render_background(self, slide, state: PosterState):
+        """paint a full-bleed background rectangle if a background color was resolved.
+
+        uses a full-bleed shape (not slide.background) for reliable LibreOffice->PNG
+        fidelity; added first in _render_presentation so it sits at the back z-order.
+        """
+        from src.style.style_resolver import get_color
+        bg = get_color(state, "background", None)
+        if not bg:
+            return  # no reference background -> keep default white canvas
+        rect = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, Inches(0), Inches(0),
+            Inches(state["poster_width"]), Inches(state["poster_height"]),
+        )
+        rect.fill.solid()
+        rect.fill.fore_color.rgb = self._parse_color(bg)
+        rect.line.fill.background()
+        log_agent_info(self.name, f"painted poster background {bg}")
 
     def _render_element(self, slide, element: Dict, state: PosterState, qr_code_path: Optional[str]):
         """render individual element based on type"""

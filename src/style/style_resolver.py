@@ -52,8 +52,18 @@ def build_color_scheme(state: Dict[str, Any]) -> Optional[Dict[str, str]]:
     scheme = ca._add_contrast_color(scheme)
 
     overrides = (state.get("style_scheme") or {}).get("colors", {}) or {}
-    for key, val in overrides.items():
-        if key != "theme" and val:
-            scheme[key] = val
+
+    # explicit palette-role overrides (none emitted in v1, but honored if present)
+    for key in ("mono_light", "mono_dark", "text_on_theme", "contrast"):
+        if overrides.get(key):
+            scheme[key] = overrides[key]
+
+    # atomic background + body-text pair: apply both or neither.
+    # body_text maps onto color_scheme["text"] — the key font_agent/renderer read for body.
+    bg = overrides.get("background")
+    body = overrides.get("body_text")
+    if bg and body:
+        scheme["background"] = bg
+        scheme["text"] = body
 
     return scheme

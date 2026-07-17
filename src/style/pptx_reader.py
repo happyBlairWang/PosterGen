@@ -22,18 +22,37 @@ def _emu_to_in(val) -> Optional[float]:
         return None
 
 
-def _shape_fill(shape) -> Optional[str]:
-    """return solid fill color as 'RRGGBB' hex, or None (theme/none/gradient)."""
+def _shape_fill_info(shape) -> Tuple[Optional[str], List[str]]:
+    """
+    return (solid_rgb_hex_or_None, gradient_stop_hexes).
+
+    solid fills populate the first element (theme/surface logic stays solid-only);
+    gradient stops go in the second so a full-bleed gradient background can still be
+    reduced to a color without polluting theme candidates.
+    """
     try:
         fill = shape.fill
-        if fill.type is None or fill.type != MSO_FILL.SOLID:
-            return None
-        try:
-            return str(fill.fore_color.rgb)  # raises for theme-referenced colors
-        except Exception:
-            return None
+        if fill.type is None:
+            return None, []
+        if fill.type == MSO_FILL.SOLID:
+            try:
+                return str(fill.fore_color.rgb), []  # raises for theme-referenced colors
+            except Exception:
+                return None, []
+        if fill.type == MSO_FILL.GRADIENT:
+            stops = []
+            try:
+                for gs in fill.gradient_stops:
+                    try:
+                        stops.append(str(gs.color.rgb))
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            return None, stops
     except Exception:
-        return None
+        return None, []
+    return None, []
 
 
 def _shape_line(shape) -> Optional[Dict[str, Any]]:
@@ -117,6 +136,59 @@ def _read_runs(text_frame) -> List[Dict[str, Any]]:
     return runs
 
 
+def _read_bg_fill(fill) -> Optional[Dict[str, Any]]:
+    """interpret one background FillFormat. returns None to mean 'inherit / nothing here'."""
+    try:
+        ftype = fill.type
+    except Exception:
+        return None
+    if ftype is None:
+        return None
+    if ftype == MSO_FILL.SOLID:
+        try:
+            return {"fill_type": "solid", "rgb": str(fill.fore_color.rgb), "stops": []}
+        except Exception:
+            return {"fill_type": "solid-theme", "rgb": None, "stops": []}
+    if ftype == MSO_FILL.GRADIENT:
+        stops = []
+        try:
+            for gs in fill.gradient_stops:
+                try:
+                    stops.append(str(gs.color.rgb))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        return {"fill_type": "gradient", "rgb": None, "stops": stops}
+    if ftype == MSO_FILL.PICTURE:
+        return {"fill_type": "picture", "rgb": None, "stops": []}
+    if ftype == MSO_FILL.PATTERNED:
+        return {"fill_type": "pattern", "rgb": None, "stops": []}
+    # BACKGROUND (inherit) or anything else -> treat as 'nothing at this level'
+    return None
+
+
+def read_slide_background(slide) -> Dict[str, Any]:
+    """resolve a slide's background by walking slide -> layout -> master."""
+    levels = []
+    try:
+        levels.append(("slide", slide.background.fill))
+    except Exception:
+        pass
+    try:
+        layout = slide.slide_layout
+        levels.append(("layout", layout.background.fill))
+        levels.append(("master", layout.slide_master.background.fill))
+    except Exception:
+        pass
+
+    for source_level, fill in levels:
+        info = _read_bg_fill(fill)
+        if info is not None:
+            return {**info, "source_level": source_level}
+    return {"fill_type": "none", "rgb": None, "stops": [], "source_level": None}
+
+
 def read_pptx(path: str) -> Dict[str, Any]:
     """read a reference deck into a raw, uninterpreted style-data dict."""
     prs = Presentation(path)
@@ -147,19 +219,26 @@ def read_pptx(path: str) -> Dict[str, Any]:
                 except Exception:
                     text_runs = []
 
+            fill_rgb, fill_stops = _shape_fill_info(shape)
             shapes.append({
                 "name": getattr(shape, "name", None),
                 "shape_type": shape_type,
                 "geom_in": geom,
-                "fill_rgb": _shape_fill(shape),
+                "fill_rgb": fill_rgb,
+                "fill_stops": fill_stops,
                 "line": _shape_line(shape),
                 "text_runs": text_runs,
             })
         slides.append({"index": s_idx, "shapes": shapes})
 
+    slide_background = None
+    if len(prs.slides) > 0:
+        slide_background = read_slide_background(prs.slides[0])
+
     return {
         "source": path,
         "slide_dims_in": [slide_w_in, slide_h_in],
         "slide_count": len(slides),
+        "slide_background": slide_background,
         "slides": slides,
     }
