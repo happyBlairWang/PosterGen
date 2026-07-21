@@ -20,6 +20,7 @@ Run:  python -m src.template.evaluator --stage 1 \
 import argparse
 from pptx import Presentation
 from pptx.enum.dml import MSO_FILL
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from src.template.template_filler import _load_content, _strip_md
 from src.layout.text_height_measurement import measure_text_height
@@ -207,6 +208,50 @@ def stage1(template_path, filled_path, output_dir):
                         f"needs {need:.2f}\" but box is {h_in:.2f}\" (font {font_size}pt)")
             except Exception as e:
                 add("WARN", "overflow-measure-failed", name, str(e))
+
+    # --- FIGURE placement (SEC{n}_FIG) ---
+    def _center_in(pic, rect):
+        cx = (pic.left or 0) + (pic.width or 0) / 2
+        cy = (pic.top or 0) + (pic.height or 0) / 2
+        l, t, w, h = rect
+        return l <= cx <= l + w and t <= cy <= t + h
+
+    pics = [sh for sh in fil.shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE]
+    slot_rects = []
+    for n, sec in enumerate(sections, start=1):
+        fig_name = f"SEC{n}_FIG"
+        if fig_name not in tmap:
+            continue
+        _, tfig = tmap[fig_name][0]
+        trect = _geom(tfig)
+        slot_rects.append(trect)
+        has_fig = bool(sec.get("visual_assets"))
+
+        if not has_fig:
+            if fig_name in fmap:
+                add("INFO", "figure-empty-slot", fig_name, "section has no figure; marker retained (ok)")
+            continue
+
+        # section is supposed to have a figure here
+        if fig_name in fmap:
+            add("BUG", "figure-marker-remains", fig_name, "marker rectangle not removed (figure not placed)")
+        matched = [p for p in pics if _center_in(p, trect)]
+        if not matched:
+            add("BUG", "figure-missing", fig_name, "no picture found within slot bounds")
+        else:
+            p = matched[0]
+            pl, pt, pw, ph = _geom(p)
+            l, t, w, h = trect
+            if pl < l - GEOM_TOL or pt < t - GEOM_TOL or pl + pw > l + w + GEOM_TOL or pt + ph > t + h + GEOM_TOL:
+                add("WARN", "figure-exceeds-bounds", fig_name,
+                    f"picture {_geom_in(p)} exceeds slot {_geom_in(tfig)}")
+            else:
+                add("INFO", "figure-placed", fig_name, f"picture within slot {_geom_in(p)}")
+
+    # stray pictures not landing in any figure slot
+    for p in pics:
+        if not any(_center_in(p, r) for r in slot_rects):
+            add("WARN", "figure-stray", p.name, f"picture not in any figure slot ({_geom_in(p)})")
 
     return issues, decor_names
 

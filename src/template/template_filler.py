@@ -151,19 +151,22 @@ def fill_figures(slide, sections, figs):
             continue
 
         box_x, box_y, box_w, box_h = slot.left, slot.top, slot.width, slot.height
+        pad = int(round(0.1 * 914400))       # 0.1" breathing room inside the slot
+        avail_w = box_w - 2 * pad
+        avail_h = box_h - 2 * pad
         aspect = info.get("aspect") or 1.0   # width / height
-        fit_w = box_w
+        fit_w = avail_w
         fit_h = int(fit_w / aspect)
-        if fit_h > box_h:
-            fit_h = box_h
+        if fit_h > avail_h:
+            fit_h = avail_h
             fit_w = int(fit_h * aspect)
         off_x = box_x + (box_w - fit_w) // 2
         off_y = box_y + (box_h - fit_h) // 2
 
-        # remove the marker rectangle, then place the image within its bounds
+        # add the image first (atomic), then remove the marker rectangle
+        slide.shapes.add_picture(info["path"], off_x, off_y, fit_w, fit_h)
         sp = slot._element
         sp.getparent().remove(sp)
-        slide.shapes.add_picture(info["path"], off_x, off_y, fit_w, fit_h)
         log_agent_info(NAME, f"placed {vid} into SEC{n}_FIG")
 
 
